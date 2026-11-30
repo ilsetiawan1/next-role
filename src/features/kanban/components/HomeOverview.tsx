@@ -189,8 +189,8 @@ export function HomeOverview({
         key={app.id}
         onClick={() => setSelectedApp(app)}
         className={cn(
-          "home-stagger-card glass-surface rounded-2xl p-4 min-h-[126px] flex flex-col justify-between hover:border-sky-200 transition cursor-pointer",
-          compactHorizontal && "w-[280px] shrink-0"
+          "home-stagger-card glass-surface rounded-2xl p-4 min-h-31.5 flex flex-col justify-between hover:border-sky-200 transition cursor-pointer",
+          compactHorizontal && "w-70 shrink-0"
         )}
       >
         <div className="flex items-start justify-between gap-2">
@@ -245,7 +245,7 @@ export function HomeOverview({
       <div
         key={app.id}
         onClick={() => setSelectedApp(app)}
-        className="home-stagger-card glass-surface rounded-2xl p-4 min-h-[126px] flex flex-col justify-between hover:border-sky-200 transition cursor-pointer"
+        className="home-stagger-card glass-surface rounded-2xl p-4 min-h-31.5 flex flex-col justify-between hover:border-sky-200 transition cursor-pointer"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
