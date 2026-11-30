@@ -151,7 +151,7 @@ export function WorkspaceShell({
       {/* Clean Floating Dismissible Demo Reminder Pill (zero layout shift; hidden on /profile where banner shows it) */}
       {user.isGuest && demoRemaining && !demoNoticeDismissed && pathname !== "/profile" ? (
         <div
-          className="fixed bottom-[max(5.5rem,calc(env(safe-area-inset-bottom,0px)+4.25rem))] right-4 md:bottom-5 md:right-6 z-30"
+          className="fixed bottom-[max(6.25rem,calc(env(safe-area-inset-bottom,0px)+5.5rem))] right-4 md:bottom-5 md:right-6 z-30"
           style={{ transform: "translateZ(0)" }}
         >
           <div className="bg-white/95 backdrop-blur-xl border border-sky-100/90 shadow-[0_10px_28px_-6px_rgba(2,132,199,0.2)] rounded-full pl-3.5 pr-1.5 py-1.5 flex items-center gap-2.5 text-xs">
@@ -179,63 +179,84 @@ export function WorkspaceShell({
         </div>
       ) : null}
 
-      {/* Mobile Floating Bottom Pill Dock + Raised Center FAB (outer fixed wrapper separated from backdrop-filter for iOS WebKit/PWA stability) */}
+      {/* Mobile Docked Edge-to-Edge Tab Bar + Raised Center Action Button (outer fixed wrapper separated from backdrop-filter for iOS WebKit/PWA stability) */}
       <div
-        className="md:hidden fixed inset-x-0 bottom-0 z-40 px-4 pointer-events-none"
-        style={{
-          paddingBottom: "max(12px, calc(env(safe-area-inset-bottom, 0px) - 18px))",
-          transform: "translateZ(0)",
-        }}
+        className="md:hidden fixed inset-x-0 bottom-0 z-40"
+        style={{ transform: "translateZ(0)" }}
       >
-        <nav
-          aria-label="Navigasi mobile"
-          className="pointer-events-auto glass-pill rounded-[28px] h-17 px-2 flex items-center justify-around"
+        <div
+          className="bg-white/95 backdrop-blur-xl border-t border-sky-100/90 shadow-[0_-8px_24px_-8px_rgba(2,132,199,0.12)]"
+          style={{ paddingBottom: "max(22px, env(safe-area-inset-bottom, 0px))" }}
         >
+          <nav
+            aria-label="Navigasi mobile"
+            className="grid grid-cols-5 items-end px-1 pt-2"
+          >
           {NAV_ITEMS.slice(0, 2).map((item) => {
             const Icon = item.icon;
-            const active = pathname === item.href;
+            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "flex flex-col items-center justify-center min-w-14 min-h-11 rounded-xl text-[11px] font-semibold transition",
-                  active ? "text-[#0284C7]" : "text-slate-500"
+                  "flex flex-col items-center justify-center min-h-12 py-0.5 text-[11px] transition",
+                  active ? "text-[#0284C7] font-semibold" : "text-slate-500 font-medium"
                 )}
               >
-                <Icon className="h-5 w-5" />
-                <span className="mt-0.5">{item.label}</span>
+                <span
+                  className={cn(
+                    "inline-flex items-center justify-center rounded-full px-3.5 py-1 transition",
+                    active ? "bg-sky-100/90 text-[#0284C7]" : "bg-transparent"
+                  )}
+                >
+                  <Icon className="h-5 w-5" />
+                </span>
+                <span className="mt-0.5 leading-tight">{item.label}</span>
               </Link>
             );
           })}
 
-          <button
-            type="button"
-            onClick={() => setClipperOpen(true)}
-            aria-label="Catat Lamaran Baru"
-            className="-mt-7 h-14 w-14 rounded-full bg-[#0284C7] text-white shadow-lg shadow-sky-600/35 border-4 border-white flex items-center justify-center active:scale-95 transition cursor-pointer"
-          >
-            <Plus className="h-6 w-6" />
-          </button>
+          <div className="flex flex-col items-center justify-end pb-0.5">
+            <button
+              type="button"
+              onClick={() => setClipperOpen(true)}
+              aria-label="Catat Lamaran Baru"
+              className="-mt-6 h-13 w-13 rounded-2xl bg-linear-to-b from-[#38BDF8] via-[#0284C7] to-[#0369A1] text-white shadow-lg shadow-sky-600/30 ring-4 ring-white flex items-center justify-center active:scale-95 transition cursor-pointer"
+            >
+              <Plus className="h-6 w-6 stroke-[2.5]" />
+            </button>
+            <span className="mt-1 text-[11px] font-medium text-slate-600 leading-tight">
+              New
+            </span>
+          </div>
 
           {NAV_ITEMS.slice(2).map((item) => {
             const Icon = item.icon;
-            const active = pathname === item.href;
+            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "flex flex-col items-center justify-center min-w-14 min-h-11 rounded-xl text-[11px] font-semibold transition",
-                  active ? "text-[#0284C7]" : "text-slate-500"
+                  "flex flex-col items-center justify-center min-h-12 py-0.5 text-[11px] transition",
+                  active ? "text-[#0284C7] font-semibold" : "text-slate-500 font-medium"
                 )}
               >
-                <Icon className="h-5 w-5" />
-                <span className="mt-0.5">{item.label}</span>
+                <span
+                  className={cn(
+                    "inline-flex items-center justify-center rounded-full px-3.5 py-1 transition",
+                    active ? "bg-sky-100/90 text-[#0284C7]" : "bg-transparent"
+                  )}
+                >
+                  <Icon className="h-5 w-5" />
+                </span>
+                <span className="mt-0.5 leading-tight">{item.label}</span>
               </Link>
             );
           })}
-        </nav>
+          </nav>
+        </div>
       </div>
 
       <ClipperModal
