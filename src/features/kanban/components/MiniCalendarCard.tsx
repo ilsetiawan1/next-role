@@ -169,7 +169,7 @@ export function MiniCalendarCard({
       </div>
 
       {/* Agenda & Wawancara Mendatang (Default: Terbaru; Klik tanggal: Agenda tanggal tsb) */}
-      <div className="border-t border-slate-100 pt-3.5 space-y-2 min-h-[84px]">
+      <div className="border-t border-slate-100 pt-3.5 space-y-2 min-h-21">
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs font-medium text-slate-800">
             {isFilteredByDate
