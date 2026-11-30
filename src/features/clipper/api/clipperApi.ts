@@ -20,6 +20,26 @@ export interface ExtractJobResponse {
   };
 }
 
+async function parseApiJson(res: Response, fallbackError: string): Promise<Record<string, unknown>> {
+  if (res.status === 413) {
+    throw new Error("Ukuran gambar terlalu besar untuk diproses server. Coba pilih gambar lain.");
+  }
+  let json: Record<string, unknown> | null = null;
+  try {
+    json = (await res.json()) as Record<string, unknown>;
+  } catch {
+    if (!res.ok) {
+      throw new Error(`${fallbackError} (HTTP ${res.status})`);
+    }
+    throw new Error("Respons server tidak valid. Silakan coba lagi.");
+  }
+  if (!res.ok) {
+    const errObj = json?.error as { message?: string } | undefined;
+    throw new Error(errObj?.message ?? fallbackError);
+  }
+  return json ?? {};
+}
+
 export async function extractJobWithAi(payload: {
   inputType: "RAW_TEXT" | "JOB_URL" | "POSTER_IMAGE";
   content?: string;
@@ -31,11 +51,8 @@ export async function extractJobWithAi(payload: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json?.error?.message ?? "Gagal mengekstrak lowongan dengan AI.");
-  }
-  return json as ExtractJobResponse;
+  const json = await parseApiJson(res, "Gagal mengekstrak lowongan dengan AI.");
+  return json as unknown as ExtractJobResponse;
 }
 
 export async function createApplicationApi(payload: {
@@ -56,9 +73,6 @@ export async function createApplicationApi(payload: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  const json = await res.json();
-  if (!res.ok) {
-    throw new Error(json?.error?.message ?? "Gagal menyimpan lamaran.");
-  }
+  const json = await parseApiJson(res, "Gagal menyimpan lamaran.");
   return json.data as ApplicationDto;
 }

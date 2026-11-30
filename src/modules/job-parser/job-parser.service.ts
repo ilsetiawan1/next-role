@@ -62,6 +62,107 @@ export function validateSafeJobUrl(rawUrl: string): URL {
 }
 
 /**
+ * Mendeteksi nama platform sumber lowongan secara deterministik dari URL (Zero RegEx).
+ */
+export function inferJobSourceFromUrl(rawUrl: string): string | null {
+  try {
+    const host = new URL(rawUrl.trim()).hostname.toLowerCase();
+    if (host === "threads.com" || host.endsWith(".threads.com") || host === "threads.net" || host.endsWith(".threads.net")) {
+      return "Threads";
+    }
+    if (host === "instagram.com" || host.endsWith(".instagram.com")) return "Instagram";
+    if (host === "linkedin.com" || host.endsWith(".linkedin.com")) return "LinkedIn";
+    if (host.includes("jobstreet.")) return "JobStreet";
+    if (host === "glints.com" || host.endsWith(".glints.com")) return "Glints";
+    if (host === "kalibrr.com" || host.endsWith(".kalibrr.com")) return "Kalibrr";
+    if (host === "dealls.com" || host.endsWith(".dealls.com")) return "Dealls";
+    if (host === "karir.com" || host.endsWith(".karir.com")) return "Karir.com";
+    if (host === "kitalulus.com" || host.endsWith(".kitalulus.com")) return "KitaLulus";
+    if (host === "x.com" || host.endsWith(".x.com") || host === "twitter.com" || host.endsWith(".twitter.com")) {
+      return "X";
+    }
+    if (host === "tiktok.com" || host.endsWith(".tiktok.com")) return "TikTok";
+    if (host === "facebook.com" || host.endsWith(".facebook.com") || host === "fb.com") {
+      return "Facebook";
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function decodeBasicHtmlEntities(text: string): string {
+  return text
+    .split("&amp;").join("&")
+    .split("&quot;").join('"')
+    .split("&#39;").join("'")
+    .split("&#x27;").join("'")
+    .split("&lt;").join("<")
+    .split("&gt;").join(">")
+    .split("&#x0a;").join("\n")
+    .split("&#10;").join("\n");
+}
+
+function readTagAttribute(tag: string, attrName: string): string | null {
+  const lower = tag.toLowerCase();
+  const target = `${attrName.toLowerCase()}=`;
+  let idx = lower.indexOf(target);
+  while (idx !== -1) {
+    const prev = idx > 0 ? lower[idx - 1] : " ";
+    if (prev === " " || prev === "\t" || prev === "\n" || prev === "\r") {
+      const valueStart = idx + target.length;
+      const quote = tag[valueStart];
+      if (quote === '"' || quote === "'") {
+        const end = tag.indexOf(quote, valueStart + 1);
+        if (end !== -1) {
+          return decodeBasicHtmlEntities(tag.slice(valueStart + 1, end)).trim();
+        }
+      }
+    }
+    idx = lower.indexOf(target, idx + target.length);
+  }
+  return null;
+}
+
+/**
+ * Mengekstrak metadata OpenGraph (og:title, og:description) dari HTML tanpa RegEx.
+ * Sangat membantu untuk halaman SPA seperti Threads, Instagram, dan portal loker modern.
+ */
+export function extractOpenGraphMeta(html: string): string {
+  const lower = html.toLowerCase();
+  const collected: string[] = [];
+  const seen = new Set<string>();
+  const targetKeys = new Set([
+    "og:title",
+    "og:description",
+    "twitter:title",
+    "twitter:description",
+    "description",
+  ]);
+
+  let cursor = 0;
+  while (cursor < lower.length) {
+    const start = lower.indexOf("<meta", cursor);
+    if (start === -1) break;
+    const end = html.indexOf(">", start);
+    if (end === -1) break;
+
+    const tag = html.slice(start, end + 1);
+    const key = (readTagAttribute(tag, "property") ?? readTagAttribute(tag, "name") ?? "").toLowerCase();
+    if (targetKeys.has(key)) {
+      const content = readTagAttribute(tag, "content");
+      if (content && content.length >= 4 && !seen.has(content)) {
+        seen.add(content);
+        collected.push(content);
+      }
+    }
+    cursor = end + 1;
+  }
+
+  return normalizeWhitespace(collected.join(" \n "));
+}
+
+/**
  * Mengambil teks polos dari HTML tanpa RegEx (Zero RegEx Policy).
  */
 export function stripHtmlToText(html: string): string {
@@ -127,15 +228,19 @@ async function defaultFetchJobUrl(url: string): Promise<string> {
     }
 
     const html = await res.text();
-    const plain = stripHtmlToText(html).slice(0, 20000);
-    if (plain.length < 30) {
+    const metaText = extractOpenGraphMeta(html);
+    const bodyText = stripHtmlToText(html);
+    const combined = normalizeWhitespace(
+      metaText ? `${metaText}\n\n${bodyText}` : bodyText
+    ).slice(0, 20000);
+    if (combined.length < 25) {
       throw new AppError(
         422,
         "Konten teks lowongan tidak ditemukan dari URL tersebut. Silakan paste teks lowongan secara langsung.",
         "URL_EMPTY_CONTENT"
       );
     }
-    return plain;
+    return combined;
   } catch (error) {
     if (error instanceof AppError) throw error;
     throw new AppError(
@@ -157,8 +262,11 @@ async function defaultAiExtract(params: {
   const baseInstructions = [
     "Ekstrak informasi lowongan kerja berikut ke format JSON terstruktur.",
     "Jangan mengarang data. Jika informasi tidak disebutkan (misal gaji atau lokasi), isi null.",
+    "Normalisasi employmentType menjadi 'Remote', 'Hybrid', atau 'On-Site' jika sistem kerja disebutkan (misal 'Full (remote)' -> 'Remote').",
+    "Isi jobSource dengan nama platform sumber lowongan secara spesifik jika terdeteksi dari URL atau teks (misal 'Threads', 'Instagram', 'LinkedIn', 'JobStreet', 'Glints', 'Dealls', atau nama portal).",
+    "Jika nama perusahaan tidak disebut eksplisit pada postingan media sosial, gunakan nama akun/penyelenggara yang tertera tanpa mengarang nama PT.",
     "Isi keyRequirements dengan maksimal 8 poin syarat/keahlian utama yang singkat.",
-    "Isi jdSnapshot dengan arsip teks deskripsi lowongan yang bersih dan rapi.",
+    "Isi jdSnapshot dengan arsip teks deskripsi lowongan yang bersih, utuh, dan rapi (termasuk cara melamar/kontak jika ada).",
   ].join("\n");
 
   let lastError: unknown;
@@ -295,6 +403,15 @@ export function createJobParserService(deps?: {
             : undefined;
         const rawText = sourceUrl ? await fetchUrl(sourceUrl) : normalizedContent;
         extracted = await aiExtract({ rawText, sourceUrl });
+        if (sourceUrl) {
+          const inferredSource = inferJobSourceFromUrl(sourceUrl);
+          if (
+            inferredSource &&
+            (!extracted.jobSource || extracted.jobSource.toLowerCase() === "lainnya")
+          ) {
+            extracted = { ...extracted, jobSource: inferredSource };
+          }
+        }
       }
 
       // 5. Simpan ke JobParseCache dan perbarui kuota harian user

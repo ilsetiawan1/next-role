@@ -18,6 +18,62 @@ import { createApplicationApi, extractJobWithAi } from "../api/clipperApi";
 
 const WORK_TYPES = ["Remote", "Hybrid", "On-Site"] as const;
 const JOB_SOURCES = ["LinkedIn", "JobStreet", "Glints", "Lainnya"] as const;
+const PRESET_SOURCES = ["linkedin", "jobstreet", "glints"] as const;
+
+/**
+ * Mengompres gambar poster di browser (HTML5 Canvas) agar aman di bawah limit payload 4.5 MB
+ * dengan teks tetap tajam terbaca AI (maks sisi 1600px, JPEG q=0.84).
+ */
+async function compressPosterImage(file: File): Promise<{
+  base64: string;
+  mimeType: "image/jpeg";
+  compressedKb: number;
+}> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new window.Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Gagal membaca gambar poster."));
+      el.src = objectUrl;
+    });
+
+    const maxDim = 1600;
+    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const targetW = Math.max(1, Math.round(img.naturalWidth * scale));
+    const targetH = Math.max(1, Math.round(img.naturalHeight * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("Browser tidak mendukung kompresi gambar.");
+    }
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    let dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+    let commaIdx = dataUrl.indexOf(",");
+    let base64 = commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : "";
+
+    if (base64.length > 2_800_000) {
+      dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+      commaIdx = dataUrl.indexOf(",");
+      base64 = commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : "";
+    }
+
+    const approxBytes = Math.round((base64.length * 3) / 4);
+    return {
+      base64,
+      mimeType: "image/jpeg",
+      compressedKb: Math.max(1, Math.round(approxBytes / 1024)),
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
 
 interface ClipperModalProps {
   open: boolean;
@@ -40,17 +96,20 @@ export function ClipperModal({
   const [inputType, setInputType] = useState<"RAW_TEXT" | "JOB_URL" | "POSTER_IMAGE">("RAW_TEXT");
   const [rawContent, setRawContent] = useState("");
   const [posterFileName, setPosterFileName] = useState<string | null>(null);
+  const [posterOriginalSizeKb, setPosterOriginalSizeKb] = useState<number | null>(null);
   const [posterFileSizeKb, setPosterFileSizeKb] = useState<number | null>(null);
   const [posterBase64, setPosterBase64] = useState<string | null>(null);
   const [posterMime, setPosterMime] = useState<"image/png" | "image/jpeg" | "image/webp" | null>(
     null
   );
+  const [compressingPoster, setCompressingPoster] = useState(false);
   const posterInputRef = useRef<HTMLInputElement | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [cachedNotice, setCachedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showExtraFields, setShowExtraFields] = useState(false);
+  const [jdExpanded, setJdExpanded] = useState(false);
 
   // Form fields (Manual & Pratinjau Hasil AI)
   const [companyName, setCompanyName] = useState("");
@@ -86,9 +145,11 @@ export function ClipperModal({
   function resetForm() {
     setRawContent("");
     setPosterFileName(null);
+    setPosterOriginalSizeKb(null);
     setPosterFileSizeKb(null);
     setPosterBase64(null);
     setPosterMime(null);
+    setCompressingPoster(false);
     setCachedNotice(null);
     setError(null);
     setCompanyName("");
@@ -103,14 +164,15 @@ export function ClipperModal({
     setRecruiterName("");
     setRecruiterContact("");
     setShowExtraFields(false);
+    setJdExpanded(false);
     setTab("ai");
   }
 
-  function handlePosterChange(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handlePosterChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      setError("Ukuran gambar poster lowongan maksimal 5 MB.");
+    if (file.size > 10 * 1024 * 1024) {
+      setError("Ukuran gambar poster lowongan maksimal 10 MB.");
       return;
     }
     const allowed: Array<"image/png" | "image/jpeg" | "image/webp"> = [
@@ -123,19 +185,27 @@ export function ClipperModal({
       setError("Format poster harus PNG, JPG, atau WebP.");
       return;
     }
+
+    const originalKb = Math.max(1, Math.round(file.size / 1024));
     setError(null);
     setPosterFileName(file.name);
-    setPosterFileSizeKb(Math.max(1, Math.round(file.size / 1024)));
-    setPosterMime(mime);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === "string" ? reader.result : "";
-      const commaIdx = dataUrl.indexOf(",");
-      if (commaIdx !== -1) {
-        setPosterBase64(dataUrl.slice(commaIdx + 1));
-      }
-    };
-    reader.readAsDataURL(file);
+    setPosterOriginalSizeKb(originalKb);
+    setPosterFileSizeKb(null);
+    setPosterBase64(null);
+    setCompressingPoster(true);
+
+    try {
+      const compressed = await compressPosterImage(file);
+      setPosterBase64(compressed.base64);
+      setPosterMime(compressed.mimeType);
+      setPosterFileSizeKb(compressed.compressedKb);
+    } catch (err) {
+      setPosterFileName(null);
+      setPosterOriginalSizeKb(null);
+      setError(err instanceof Error ? err.message : "Gagal memproses gambar poster.");
+    } finally {
+      setCompressingPoster(false);
+    }
   }
 
   async function handlePasteClipboard() {
@@ -365,7 +435,7 @@ export function ClipperModal({
                         Tarik atau pilih poster lowongan ke sini
                       </p>
                       <p className="text-[11px] font-normal text-slate-500">
-                        PNG, JPG, atau WebP (maks 5 MB)
+                        PNG, JPG, atau WebP (maks 10 MB · kompres otomatis)
                       </p>
                     </button>
 
@@ -379,10 +449,19 @@ export function ClipperModal({
                             {posterFileName}
                           </p>
                           <p className="text-[10px] text-slate-500">
-                            {posterFileSizeKb ? `${posterFileSizeKb} KB` : "Siap"} • Siap diekstrak
+                            {compressingPoster
+                              ? "Mengompres gambar otomatis..."
+                              : posterOriginalSizeKb && posterFileSizeKb
+                                ? `${posterOriginalSizeKb} KB → ${posterFileSizeKb} KB • Siap diekstrak`
+                                : "Siap diekstrak"}
                           </p>
                           <div className="mt-1 h-1 w-full rounded-full bg-sky-100 overflow-hidden">
-                            <div className="h-full w-full rounded-full bg-[#0284C7]" />
+                            <div
+                              className={cn(
+                                "h-full rounded-full bg-[#0284C7] transition-all",
+                                compressingPoster ? "w-1/2 animate-pulse" : "w-full"
+                              )}
+                            />
                           </div>
                         </div>
                       </div>
@@ -391,7 +470,7 @@ export function ClipperModal({
                 ) : inputType === "JOB_URL" ? (
                   <div className="py-2 space-y-2">
                     <p className="text-[11px] font-medium text-[#0284C7] text-center">
-                      Tempel tautan lowongan dari LinkedIn, Glints, atau JobStreet
+                      Tempel tautan lowongan dari LinkedIn, JobStreet, Glints, Threads, atau Instagram
                     </p>
                     <div className="flex items-center gap-1.5 rounded-xl bg-white border border-sky-200/80 p-1">
                       <input
@@ -439,10 +518,14 @@ export function ClipperModal({
                 <button
                   type="button"
                   onClick={handleExtract}
-                  disabled={extracting}
+                  disabled={extracting || compressingPoster}
                   className="col-span-8 h-11 rounded-2xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-60"
                 >
-                  {extracting ? "Mengekstrak..." : "Ekstrak dengan AI"}
+                  {compressingPoster
+                    ? "Mengompres gambar..."
+                    : extracting
+                      ? "Mengekstrak..."
+                      : "Ekstrak dengan AI"}
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -514,31 +597,61 @@ export function ClipperModal({
                 />
               </div>
 
-              {/* Sumber Lowongan Pills (LinkedIn | JobStreet | Glints | Lainnya) */}
+              {/* Sumber Lowongan Pills (LinkedIn | JobStreet | Glints | Dinamis / Lainnya) */}
               <div>
                 <label className="block text-[11px] font-medium text-slate-700 mb-1">
                   Sumber Lowongan (Opsional)
                 </label>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {JOB_SOURCES.map((src) => {
-                    const active = jobSource.toLowerCase() === src.toLowerCase();
-                    return (
-                      <button
-                        key={src}
-                        type="button"
-                        onClick={() => setJobSource(src)}
-                        className={cn(
-                          "h-8 rounded-xl text-[11px] transition cursor-pointer",
-                          active
-                            ? "bg-sky-100 text-[#0284C7] font-medium"
-                            : "bg-slate-100/80 text-slate-600 font-normal hover:bg-slate-200/70"
-                        )}
-                      >
-                        {src}
-                      </button>
+                {(() => {
+                  const trimmedSource = jobSource.trim();
+                  const isCustomSource =
+                    trimmedSource.length > 0 &&
+                    !PRESET_SOURCES.includes(
+                      trimmedSource.toLowerCase() as (typeof PRESET_SOURCES)[number]
                     );
-                  })}
-                </div>
+                  return (
+                    <>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {JOB_SOURCES.map((src) => {
+                          const isOtherPill = src === "Lainnya";
+                          const active = isOtherPill
+                            ? isCustomSource || trimmedSource.toLowerCase() === "lainnya"
+                            : trimmedSource.toLowerCase() === src.toLowerCase();
+                          const pillLabel =
+                            isOtherPill &&
+                            isCustomSource &&
+                            trimmedSource.toLowerCase() !== "lainnya"
+                              ? trimmedSource
+                              : src;
+                          return (
+                            <button
+                              key={src}
+                              type="button"
+                              onClick={() => setJobSource(isOtherPill ? "Lainnya" : src)}
+                              className={cn(
+                                "h-8 rounded-xl px-1.5 text-[11px] truncate transition cursor-pointer",
+                                active
+                                  ? "bg-sky-100 text-[#0284C7] font-medium"
+                                  : "bg-slate-100/80 text-slate-600 font-normal hover:bg-slate-200/70"
+                              )}
+                            >
+                              {pillLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {isCustomSource || trimmedSource.toLowerCase() === "lainnya" ? (
+                        <input
+                          type="text"
+                          placeholder="Nama sumber (misal: Threads, Instagram, Dealls)..."
+                          value={trimmedSource.toLowerCase() === "lainnya" ? "" : jobSource}
+                          onChange={(e) => setJobSource(e.target.value || "Lainnya")}
+                          className="mt-1.5 w-full h-9 rounded-xl border border-sky-200 bg-sky-50/40 px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-sky-400"
+                        />
+                      ) : null}
+                    </>
+                  );
+                })()}
                 <input
                   type="url"
                   placeholder="Tempel tautan lowongan (opsional)..."
@@ -549,15 +662,24 @@ export function ClipperModal({
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-slate-700 mb-1">
-                  Deskripsi Pekerjaan &amp; Kualifikasi
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-[11px] font-medium text-slate-700">
+                    Deskripsi Pekerjaan &amp; Kualifikasi
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setJdExpanded((v) => !v)}
+                    className="text-[11px] font-medium text-[#0284C7] hover:underline cursor-pointer"
+                  >
+                    {jdExpanded ? "Ringkas" : "Perluas"}
+                  </button>
+                </div>
                 <textarea
-                  rows={2}
+                  rows={jdExpanded ? 10 : 4}
                   placeholder="Tempel deskripsi: React, Next.js, TypeScript, REST API, min. 2 th pengalaman..."
                   value={jdSnapshot}
                   onChange={(e) => setJdSnapshot(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-sky-400 resize-none"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 leading-relaxed placeholder:text-slate-400 focus:outline-none focus:border-sky-400 overflow-y-auto overscroll-contain resize-y"
                 />
               </div>
 

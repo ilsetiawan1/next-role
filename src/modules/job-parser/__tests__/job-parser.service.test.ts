@@ -2,6 +2,8 @@ import { describe, expect, it } from "bun:test";
 import { AppError } from "@/middlewares/error-handler";
 import {
   createJobParserService,
+  extractOpenGraphMeta,
+  inferJobSourceFromUrl,
   stripHtmlToText,
   validateSafeJobUrl,
   type JobParserRepositoryPort,
@@ -31,6 +33,24 @@ describe("jobParserService", () => {
     expect(validateSafeJobUrl("https://careers.example.com/jobs/1").hostname).toBe(
       "careers.example.com"
     );
+  });
+
+  it("infers job source dynamically from URL without RegEx", () => {
+    expect(inferJobSourceFromUrl("https://www.threads.com/share/_gsZkmMM8")).toBe("Threads");
+    expect(inferJobSourceFromUrl("https://www.instagram.com/p/abc123/")).toBe("Instagram");
+    expect(inferJobSourceFromUrl("https://www.linkedin.com/jobs/view/123")).toBe("LinkedIn");
+    expect(inferJobSourceFromUrl("https://id.jobstreet.com/id/job/999")).toBe("JobStreet");
+    expect(inferJobSourceFromUrl("https://careers.company.co.id/apply")).toBeNull();
+  });
+
+  it("extracts OpenGraph metadata from SPA HTML without RegEx", () => {
+    const html = `<html><head>
+      <meta property="og:title" content="a.dwinata2 on Threads" />
+      <meta property="og:description" content="INFO LOKER ADMIN &amp; Data Entry (Full remote)" />
+    </head><body></body></html>`;
+    const meta = extractOpenGraphMeta(html);
+    expect(meta).toContain("a.dwinata2 on Threads");
+    expect(meta).toContain("INFO LOKER ADMIN & Data Entry (Full remote)");
   });
 
   it("returns cached result with 0 AI calls and 0 quota deducted on cache hit", async () => {
