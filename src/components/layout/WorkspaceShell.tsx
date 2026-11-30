@@ -151,7 +151,7 @@ export function WorkspaceShell({
       {/* Clean Floating Dismissible Demo Reminder Pill (zero layout shift; hidden on /profile where banner shows it) */}
       {user.isGuest && demoRemaining && !demoNoticeDismissed && pathname !== "/profile" ? (
         <div
-          className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] right-4 md:bottom-5 md:right-6 z-30"
+          className="fixed bottom-[max(5.5rem,calc(env(safe-area-inset-bottom,0px)+4.25rem))] right-4 md:bottom-5 md:right-6 z-30"
           style={{ transform: "translateZ(0)" }}
         >
           <div className="bg-white/95 backdrop-blur-xl border border-sky-100/90 shadow-[0_10px_28px_-6px_rgba(2,132,199,0.2)] rounded-full pl-3.5 pr-1.5 py-1.5 flex items-center gap-2.5 text-xs">
@@ -183,7 +183,7 @@ export function WorkspaceShell({
       <div
         className="md:hidden fixed inset-x-0 bottom-0 z-40 px-4 pointer-events-none"
         style={{
-          paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 1rem)",
+          paddingBottom: "max(12px, calc(env(safe-area-inset-bottom, 0px) - 18px))",
           transform: "translateZ(0)",
         }}
       >
