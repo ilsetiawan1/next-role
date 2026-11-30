@@ -3,7 +3,7 @@ import { getSiteUrl } from "@/lib/site";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const siteUrl = getSiteUrl();
-  const lastModified = new Date("2026-11-25");
+  const lastModified = new Date("2026-11-30");
 
   return [
     {

@@ -9,21 +9,49 @@ import { getSiteUrl } from "@/lib/site";
 
 export default function LandingPage() {
   const siteUrl = getSiteUrl();
+  const logoUrl = `${siteUrl}/images/brand/android-chrome-512x512.png`;
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": "WebApplication",
-    name: "NextRole",
-    url: siteUrl,
-    applicationCategory: "BusinessApplication",
-    operatingSystem: "Web",
-    inLanguage: "id-ID",
-    description:
-      "Asisten pencarian kerja cerdas dengan Smart AI Job Clipper, papan Kanban 5 tahap, arsip JD permanen, skor kecocokan CV, dan pengingat follow-up H+7.",
-    offers: {
-      "@type": "Offer",
-      price: "0",
-      priceCurrency: "IDR",
-    },
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": `${siteUrl}/#website`,
+        name: "NextRole",
+        alternateName: "NextRole — Intelligent Job Hunt Assistant",
+        url: siteUrl,
+        inLanguage: "id-ID",
+      },
+      {
+        "@type": "Organization",
+        "@id": `${siteUrl}/#organization`,
+        name: "NextRole",
+        url: siteUrl,
+        logo: {
+          "@type": "ImageObject",
+          url: logoUrl,
+          width: 512,
+          height: 512,
+        },
+      },
+      {
+        "@type": "WebApplication",
+        "@id": `${siteUrl}/#app`,
+        name: "NextRole",
+        url: siteUrl,
+        image: `${siteUrl}/opengraph-image`,
+        applicationCategory: "BusinessApplication",
+        operatingSystem: "Web",
+        inLanguage: "id-ID",
+        publisher: { "@id": `${siteUrl}/#organization` },
+        description:
+          "Asisten pencarian kerja cerdas dengan Smart AI Job Clipper, papan Kanban 5 tahap, arsip JD permanen, skor kecocokan CV, dan pengingat follow-up H+7.",
+        offers: {
+          "@type": "Offer",
+          price: "0",
+          priceCurrency: "IDR",
+        },
+      },
+    ],
   };
 
   return (
